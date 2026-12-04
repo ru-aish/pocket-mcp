@@ -25,7 +25,7 @@ public final class ServerService extends android.app.Service {
     private final Runnable renewWake=new Runnable() {public void run(){if(stopped || wake==null) return;wake.acquire(20*60*1000L);lifetime.postDelayed(this,15*60*1000L);}};
     static JSONObject status() {return Json.obj("running",running,"stage",stage,"public_url",publicUrl,"public_https_verified",verified,"diagnostic",diagnostic);}
     @Override public void onCreate() {
-        super.onCreate();getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("connection","Phone control connection",NotificationManager.IMPORTANCE_LOW));
+        super.onCreate();getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("connection",getString(R.string.connection_channel),NotificationManager.IMPORTANCE_LOW));
     }
     @Override public IBinder onBind(Intent intent) {return null;}
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
@@ -33,7 +33,7 @@ public final class ServerService extends android.app.Service {
         Secrets secrets=new Secrets(this);
         if(intent==null && !secrets.enabled()) {stopSelf();return START_NOT_STICKY;}
         boolean local=intent!=null && "LOCAL".equals(intent.getAction());
-        startForeground(1,notification("Starting phone connection"));
+        startForeground(1,notification(R.string.connection_starting));
         if(starter!=null) return START_STICKY;
         stopped=false;stage="starting";diagnostic="";publicUrl="";verified=false;
         secrets.enabled(!local);
@@ -49,7 +49,7 @@ public final class ServerService extends android.app.Service {
             stage="local-server";McpServer created=new McpServer(this,bearer);created.start(10_000,false);
             synchronized(this) {if(stopped) {created.stop();return;}server=created;running=true;}
             stage="native-load";System.loadLibrary("ngrok_java");Class.forName("com.ngrok.NativeSession");nativeLoaded=true;
-            synchronized(this) {if(stopped) return;if(local) {stage="local-only";update("Local connection active");return;}stage="ngrok-connect";}
+            synchronized(this) {if(stopped) return;if(local) {stage="local-only";update(R.string.connection_local);return;}stage="ngrok-connect";}
             Session connected=Session.withAuthtoken(authtoken).addClientInfo("pocket-mcp",BuildConfig.VERSION_NAME).connect();
             synchronized(this) {if(stopped) {connected.close();return;}session=connected;}
             stage="endpoint-forward";com.ngrok.HttpBuilder builder=connected.httpEndpoint().scheme(com.ngrok.Http.Scheme.HTTPS);String domain=secrets.read("domain");if(!domain.isEmpty()) builder.domain(domain);
@@ -57,7 +57,7 @@ public final class ServerService extends android.app.Service {
             synchronized(this) {if(stopped) {forwarder.close();return;}endpoint=forwarder;if(!"https".equals(new URL(forwarder.getUrl()).getProtocol())) throw new IllegalStateException("HTTPS endpoint required");created.setPublicOrigin(forwarder.getUrl());publicUrl=forwarder.getUrl().replaceAll("/$","")+"/mcp";}
             stage="verifying-https";boolean ok=checkPublic(publicUrl,bearer);
             synchronized(this) {if(stopped) return;verified=ok;stage=ok?"online":"https-unverified";if(!ok) diagnostic="Tunnel started; HTTPS check failed. Check network/account settings and retry.";}
-            update(ok?"Public HTTPS connection verified":"Tunnel active; public HTTPS unverified");
+            update(ok?R.string.connection_remote:R.string.connection_remote_unverified);
         } catch(Throwable e) {
             if(stopped) return;
             diagnostic=switch(stage) {case "credentials" -> "Save your ngrok authtoken before starting the public connection.";case "native-load" -> "Tunnel library failed to load on this device.";case "ngrok-connect" -> "ngrok connection failed. Check your token, account limits and internet connection.";case "endpoint-forward" -> "Public endpoint could not start. Check the domain and account limits.";default -> "Connection could not start at "+stage+". Stop and try again.";};
@@ -80,12 +80,22 @@ public final class ServerService extends android.app.Service {
         } finally {connection.disconnect();}
     }
     private static boolean checkPublic(String url,String bearer) {try {return check(url,bearer,false)==401 && check(url,bearer,true)==200;}catch(Exception e) {return false;}}
-    private Notification notification(String message) {
+    private Notification notification(int message) {
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,ServerService.class).setAction("STOP"),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this,"connection").setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle("Pocket MCP").setContentText(message).setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,"Stop",stop).build()).build();
+        return new Notification.Builder(this,"connection")
+            .setSmallIcon(R.drawable.ic_connection_status)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(message))
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(new Notification.Action.Builder(null,getString(R.string.connection_stop),stop).build())
+            .build();
     }
-    private void update(String text) {if(Build.VERSION.SDK_INT<33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED) getSystemService(NotificationManager.class).notify(1,notification(text));}
+    private void update(int text) {if(Build.VERSION.SDK_INT<33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED) getSystemService(NotificationManager.class).notify(1,notification(text));}
     @Override public void onDestroy() {
         synchronized(this) {stopped=true;running=false;verified=false;publicUrl="";if(!"failed".equals(stage)) stage="stopped";if(server!=null) {server.stop();server=null;}}
         Thread cleanup=new Thread(()->{try {if(endpoint!=null) endpoint.close();}catch(Exception ignored){}try {if(session!=null) session.close();}catch(Exception ignored){}},"pocket-stop");cleanup.start();

@@ -1,1 +1,8 @@
-<resources><string name="app_name">Pocket MCP</string><string name="observer_description">Optional screen observation for your MCP agent. Direct Android actions work without accessibility.</string></resources>
+<resources><string name="app_name">Pocket MCP</string><string name="observer_description">Optional screen observation for your MCP agent. Direct Android actions work without accessibility.</string>
+    <string name="connection_channel">Phone control connection</string>
+    <string name="connection_starting">Starting phone control</string>
+    <string name="connection_local">Local phone control is active</string>
+    <string name="connection_remote">Remote phone control is active</string>
+    <string name="connection_remote_unverified">Remote phone control: connection not verified</string>
+    <string name="connection_stop">Stop</string>
+</resources>
